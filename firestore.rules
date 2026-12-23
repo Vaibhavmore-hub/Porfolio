@@ -1,0 +1,490 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSlotKey(slotKey) {
+      return slotKey is string && slotKey.size() == 16 && slotKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email.lower() == 'ashamore707@gmail.com' ||
+        (
+          exists(/databases/$(database)/documents/adminUsers/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/adminUsers/$(request.auth.uid)).data.role == 'admin' &&
+          get(/databases/$(database)/documents/adminUsers/$(request.auth.uid)).data.email.lower() == request.auth.token.email.lower()
+        )
+      );
+    }
+
+    function isNonEmptyString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalSafeUrl(data, field, maxLen) {
+      return !(field in data) || (
+        data[field] is string &&
+        data[field].size() <= maxLen &&
+        (data[field] == '' || data[field].matches('^https://.+') || data[field].matches('^http://.+') || data[field].matches('^/[^/].*'))
+      );
+    }
+
+    function isValidEmail(val) {
+      return val is string && val.size() >= 5 && val.size() <= 160 && val.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+    }
+
+    function isValidStringArray(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isValidSiteConfig(data) {
+      return data.keys().hasAll([
+          'brandName',
+          'heroHeadline',
+          'contactEmail',
+          'bookingEnabled',
+          'bookingTimezone',
+          'bookingStartTime',
+          'bookingEndTime',
+          'bookingSlotDuration',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'brandName',
+          'heroHeadline',
+          'heroSubtitleLine1',
+          'heroSubtitleLine2',
+          'aboutHeading',
+          'aboutLead',
+          'aboutParagraphs',
+          'rightNow',
+          'techStack',
+          'socialLinks',
+          'contactEmail',
+          'speechBubbleText',
+          'bookingEnabled',
+          'bookingAvailabilityNote',
+          'bookingTimezone',
+          'bookingWorkingDays',
+          'bookingStartTime',
+          'bookingEndTime',
+          'bookingSlotDuration',
+          'bookingAdvanceNotice',
+          'bookingHorizon',
+          'updatedAt'
+        ])
+        && isNonEmptyString(data.brandName, 1, 60)
+        && isNonEmptyString(data.heroHeadline, 1, 120)
+        && isOptionalString(data, 'heroSubtitleLine1', 140)
+        && isOptionalString(data, 'heroSubtitleLine2', 140)
+        && isOptionalString(data, 'aboutHeading', 100)
+        && isOptionalString(data, 'aboutLead', 400)
+        && isOptionalString(data, 'speechBubbleText', 80)
+        && isOptionalString(data, 'bookingAvailabilityNote', 240)
+        && isValidEmail(data.contactEmail)
+        && data.bookingEnabled is bool
+        && isNonEmptyString(data.bookingTimezone, 2, 64)
+        && isNonEmptyString(data.bookingStartTime, 5, 5)
+        && data.bookingStartTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+        && isNonEmptyString(data.bookingEndTime, 5, 5)
+        && data.bookingEndTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+        && data.bookingSlotDuration is number
+        && data.bookingSlotDuration >= 15
+        && data.bookingSlotDuration <= 180
+        && (!('bookingAdvanceNotice' in data) || (data.bookingAdvanceNotice is number && data.bookingAdvanceNotice >= 0 && data.bookingAdvanceNotice <= 168))
+        && (!('bookingHorizon' in data) || (data.bookingHorizon is number && data.bookingHorizon >= 1 && data.bookingHorizon <= 180))
+        && (!('aboutParagraphs' in data) || isValidStringArray(data.aboutParagraphs, 10))
+        && (!('rightNow' in data) || isValidStringArray(data.rightNow, 10))
+        && (!('techStack' in data) || isValidStringArray(data.techStack, 40))
+        && (!('socialLinks' in data) || (data.socialLinks is list && data.socialLinks.size() <= 12))
+        && (!('bookingWorkingDays' in data) || (data.bookingWorkingDays is list && data.bookingWorkingDays.size() <= 7 && (data.bookingWorkingDays.size() == 0 || data.bookingWorkingDays[0] is number)))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProject(data) {
+      return data.keys().hasAll([
+          'slug',
+          'title',
+          'shortDescription',
+          'fullDescription',
+          'category',
+          'role',
+          'year',
+          'technologies',
+          'highlights',
+          'mockupId',
+          'accentColor',
+          'isConcept',
+          'featured',
+          'published',
+          'sortOrder',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'slug',
+          'title',
+          'shortDescription',
+          'fullDescription',
+          'category',
+          'role',
+          'year',
+          'technologies',
+          'highlights',
+          'externalUrl',
+          'repoUrl',
+          'mockupId',
+          'previewImage',
+          'gallery',
+          'accentColor',
+          'isConcept',
+          'featured',
+          'published',
+          'sortOrder',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isNonEmptyString(data.slug, 2, 100)
+        && data.slug.matches('^[a-z0-9]+(?:-[a-z0-9]+)*$')
+        && isNonEmptyString(data.title, 2, 120)
+        && isNonEmptyString(data.shortDescription, 2, 220)
+        && isNonEmptyString(data.fullDescription, 2, 3000)
+        && data.category in ['landing page', 'web app', 'portfolio', 'interactive']
+        && isNonEmptyString(data.role, 2, 80)
+        && isNonEmptyString(data.year, 4, 4)
+        && data.year.matches('^[0-9]{4}$')
+        && isValidStringArray(data.technologies, 20)
+        && isValidStringArray(data.highlights, 12)
+        && isOptionalSafeUrl(data, 'externalUrl', 300)
+        && isOptionalSafeUrl(data, 'repoUrl', 300)
+        && isNonEmptyString(data.mockupId, 2, 40)
+        && isOptionalSafeUrl(data, 'previewImage', 1000)
+        && (!('gallery' in data) || isValidStringArray(data.gallery, 10))
+        && isNonEmptyString(data.accentColor, 7, 7)
+        && data.accentColor.matches('^#[0-9A-Fa-f]{6}$')
+        && data.isConcept is bool
+        && data.featured is bool
+        && data.published is bool
+        && data.sortOrder is number
+        && data.sortOrder >= 0
+        && data.sortOrder <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidApp(data) {
+      return data.keys().hasAll([
+          'slug',
+          'name',
+          'description',
+          'status',
+          'technologies',
+          'features',
+          'accentColor',
+          'isSample',
+          'featured',
+          'published',
+          'sortOrder',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'slug',
+          'name',
+          'tagline',
+          'description',
+          'status',
+          'externalUrl',
+          'technologies',
+          'features',
+          'accentColor',
+          'isSample',
+          'featured',
+          'published',
+          'sortOrder',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isNonEmptyString(data.slug, 2, 100)
+        && data.slug.matches('^[a-z0-9]+(?:-[a-z0-9]+)*$')
+        && isNonEmptyString(data.name, 2, 100)
+        && isOptionalString(data, 'tagline', 160)
+        && isNonEmptyString(data.description, 2, 1500)
+        && data.status in ['live', 'building']
+        && isOptionalSafeUrl(data, 'externalUrl', 300)
+        && isValidStringArray(data.technologies, 20)
+        && isValidStringArray(data.features, 12)
+        && isNonEmptyString(data.accentColor, 7, 7)
+        && data.accentColor.matches('^#[0-9A-Fa-f]{6}$')
+        && data.isSample is bool
+        && data.featured is bool
+        && data.published is bool
+        && data.sortOrder is number
+        && data.sortOrder >= 0
+        && data.sortOrder <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll([
+          'name',
+          'email',
+          'date',
+          'slot',
+          'slotKey',
+          'startsAt',
+          'endsAt',
+          'timezone',
+          'projectBrief',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name',
+          'email',
+          'date',
+          'slot',
+          'slotKey',
+          'startsAt',
+          'endsAt',
+          'timezone',
+          'projectBrief',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isNonEmptyString(data.name, 2, 80)
+        && isValidEmail(data.email)
+        && isNonEmptyString(data.date, 10, 10)
+        && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && isNonEmptyString(data.slot, 5, 5)
+        && data.slot.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+        && isValidSlotKey(data.slotKey)
+        && isNonEmptyString(data.startsAt, 10, 40)
+        && isNonEmptyString(data.endsAt, 10, 40)
+        && isNonEmptyString(data.timezone, 2, 64)
+        && isNonEmptyString(data.projectBrief, 5, 600)
+        && data.status in ['pending', 'confirmed', 'cancelled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBookingSlot(data) {
+      return data.keys().hasAll(['date', 'slot', 'startsAt', 'endsAt', 'status', 'bookingRef', 'createdAt'])
+        && data.keys().hasOnly(['date', 'slot', 'startsAt', 'endsAt', 'status', 'bookingRef', 'createdAt'])
+        && isNonEmptyString(data.date, 10, 10)
+        && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && isNonEmptyString(data.slot, 5, 5)
+        && data.slot.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+        && isNonEmptyString(data.startsAt, 10, 40)
+        && isNonEmptyString(data.endsAt, 10, 40)
+        && isValidId(data.bookingRef)
+        && data.status == 'reserved'
+        && data.createdAt is timestamp;
+    }
+
+    function isValidContactMessage(data) {
+      return data.keys().hasAll(['name', 'email', 'subject', 'message', 'read', 'archived', 'createdAt'])
+        && data.keys().hasOnly(['name', 'email', 'subject', 'message', 'read', 'archived', 'createdAt'])
+        && isNonEmptyString(data.name, 2, 80)
+        && isValidEmail(data.email)
+        && isNonEmptyString(data.subject, 3, 120)
+        && isNonEmptyString(data.message, 10, 2000)
+        && data.read is bool
+        && data.archived is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'role', 'createdAt'])
+        && data.keys().hasOnly(['email', 'role', 'createdAt', 'lastLoginAt'])
+        && isValidEmail(data.email)
+        && data.role == 'admin'
+        && data.createdAt is timestamp
+        && (!('lastLoginAt' in data) || data.lastLoginAt is timestamp);
+    }
+
+    function isValidMediaAsset(data) {
+      return data.keys().hasAll(['filename', 'url', 'source', 'createdAt'])
+        && data.keys().hasOnly(['filename', 'url', 'source', 'createdAt'])
+        && isNonEmptyString(data.filename, 1, 160)
+        && isNonEmptyString(data.url, 2, 1000)
+        && data.source in ['local', 'external']
+        && (
+          (data.source == 'local' && data.url.matches('^/[^/].*')) ||
+          (data.source == 'external' && (data.url.matches('^https://.+') || data.url.matches('^http://.+')))
+        )
+        && data.createdAt is timestamp;
+    }
+
+    // 1. Public site configuration singleton (/siteConfig/public)
+    match /siteConfig/{docId} {
+      allow get: if isValidId(docId) && (docId == 'public' || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && isValidId(docId)
+        && docId == 'public'
+        && isValidSiteConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 2. Projects collection (public reads published only; admin full CRUD)
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+      allow create: if isAdmin()
+        && isValidId(projectId)
+        && isValidProject(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(projectId)
+        && isValidProject(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'slug', 'title', 'shortDescription', 'fullDescription', 'category',
+          'role', 'year', 'technologies', 'highlights', 'externalUrl', 'repoUrl',
+          'mockupId', 'previewImage', 'gallery', 'accentColor', 'isConcept',
+          'featured', 'published', 'sortOrder', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(projectId);
+    }
+
+    // 3. Apps collection (public reads published only; admin full CRUD)
+    match /apps/{appId} {
+      allow get: if isValidId(appId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+      allow create: if isAdmin()
+        && isValidId(appId)
+        && isValidApp(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(appId)
+        && isValidApp(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'slug', 'name', 'tagline', 'description', 'status', 'externalUrl',
+          'technologies', 'features', 'accentColor', 'isSample', 'featured',
+          'published', 'sortOrder', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(appId);
+    }
+
+    // 4. Bookings collection (PII isolated: public create requires paired non-existing slotKey lock)
+    match /bookings/{bookingId} {
+      allow get: if isAdmin() && isValidId(bookingId);
+      allow list: if isAdmin();
+      allow create: if isValidId(bookingId)
+        && isValidBooking(incoming())
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && !exists(/databases/$(database)/documents/bookingSlots/$(incoming().slotKey))
+        && existsAfter(/databases/$(database)/documents/bookingSlots/$(incoming().slotKey));
+      allow update: if isAdmin()
+        && isValidId(bookingId)
+        && isValidBooking(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().slotKey == existing().slotKey
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(bookingId);
+    }
+
+    // 5. Public PII-free booking slot locks (prevents double-booking atomically & supports re-booking after admin cancel)
+    match /bookingSlots/{slotKey} {
+      allow get: if isValidSlotKey(slotKey);
+      allow list: if existing().status == 'reserved' || isAdmin();
+      allow create: if isValidSlotKey(slotKey)
+        && isValidBookingSlot(incoming())
+        && incoming().status == 'reserved'
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/bookings/$(incoming().bookingRef))
+        && getAfter(/databases/$(database)/documents/bookings/$(incoming().bookingRef)).data.slotKey == slotKey;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidSlotKey(slotKey);
+    }
+
+    // 6. Contact messages (PII isolated: public create only; admin manage)
+    match /contactMessages/{messageId} {
+      allow get: if isAdmin() && isValidId(messageId);
+      allow list: if isAdmin();
+      allow create: if isValidId(messageId)
+        && isValidContactMessage(incoming())
+        && incoming().read == false
+        && incoming().archived == false
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(messageId)
+        && isValidContactMessage(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read', 'archived']);
+      allow delete: if isAdmin() && isValidId(messageId);
+    }
+
+    // 7. Authorized administrators directory (adminUsers)
+    match /adminUsers/{uid} {
+      allow get: if isValidId(uid) && (isAdmin() || (isVerifiedUser() && request.auth.uid == uid));
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(uid)
+        && isValidAdminUser(incoming())
+        && incoming().createdAt == request.time
+        && (!('lastLoginAt' in incoming()) || incoming().lastLoginAt == request.time);
+      allow update: if isAdmin()
+        && isValidId(uid)
+        && isValidAdminUser(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role', 'lastLoginAt'])
+        && (!('lastLoginAt' in incoming().diff(existing()).affectedKeys()) || incoming().lastLoginAt == request.time);
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    // 8. Media asset metadata (admin list only; public read by known URL/ID)
+    match /media/{mediaId} {
+      allow get: if isValidId(mediaId);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(mediaId)
+        && isValidMediaAsset(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(mediaId);
+    }
+  }
+}
